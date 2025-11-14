@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manajemen Obat & Pasien</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="container">
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+        <button class="tab active" onclick="showPage('obat')">Data Obat</button>
+        <button class="tab" onclick="showPage('pasien')">Data Pasien</button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ======================= HALAMAN OBAT ===================== -->
+    <!-- ========================================================= -->
+    <div id="page-obat" class="page active">
+        <h2>Data Obat</h2>
+
+        <!-- TABLE OBAT -->
+        <div class="card">
+            <table>
+                <thead>
+                <tr>
+                    <th>Nama Obat</th>
+                    <th>Stok</th>
+                    <th>Min Stok</th>
+                    <th>Expiry Date</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                </tr>
+                </thead>
+                <tbody id="obat-table-body">
+                <!-- Data akan diisi oleh JavaScript -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- FORM OBAT -->
+        <div class="card form-card">
+            <h3 id="obat-form-title">Tambah Obat</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Nama Obat</label>
+                    <input type="text" id="obat-name">
+                </div>
+                <div class="form-group">
+                    <label>Unit</label>
+                    <input type="text" id="obat-unit">
+                </div>
+                <div class="form-group">
+                    <label>Harga</label>
+                    <input type="number" step="0.01" id="obat-price">
+                </div>
+                <div class="form-group">
+                    <label>Stok</label>
+                    <input type="number" id="obat-stock">
+                </div>
+                <div class="form-group">
+                    <label>Minimal Stok</label>
+                    <input type="number" id="obat-minStock">
+                </div>
+                <div class="form-group">
+                    <label>Expiry Date</label>
+                    <input type="date" id="obat-expiryDate">
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="obat-status">
+                        <option value="ACTIVE">Aktif</option>
+                        <option value="INACTIVE">Tidak aktif</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-buttons">
+                <button class="btn-cancel" onclick="resetObatForm()">Cancel</button>
+                <button class="btn-primary" onclick="saveObat()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ======================= HALAMAN PASIEN ==================== -->
+    <!-- ========================================================= -->
+    <div id="page-pasien" class="page">
+        <h2>Data Pasien</h2>
+
+        <div class="card">
+            <table>
+                <thead>
+                <tr>
+                    <th>Fullname</th>
+                    <th>Phone</th>
+                    <th>Address</th>
+                    <th>Aksi</th>
+                </tr>
+                </thead>
+                <tbody id="pasien-table-body">
+                <!-- Data akan diisi oleh JavaScript -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Form Pasien -->
+        <div class="card form-card">
+            <h3 id="pasien-form-title">Tambah Pasien</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Fullname</label>
+                    <input type="text" id="pasien-fullName">
+                </div>
+                <div class="form-group">
+                    <label>Phone (62-999-999-9999)</label>
+                    <input type="text" id="pasien-phone" placeholder="62-812-3456-7890">
+                </div>
+                <div class="form-group full">
+                    <label>Address</label>
+                    <textarea rows="3" id="pasien-address"></textarea>
+                </div>
+            </div>
+            <div class="form-buttons">
+                <button class="btn-cancel" onclick="resetPasienForm()">Cancel</button>
+                <button class="btn-primary" onclick="savePasien()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== Modal Konfirmasi ===================== -->
+<div id="modal" class="modal">
+    <div class="modal-content">
+        <h3>Hapus Data</h3>
+        <p id="modal-message">Apakah Anda yakin ingin menghapus data ini?</p>
+        <div class="modal-buttons">
+            <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+            <button class="btn-delete confirm" onclick="confirmDelete()">Hapus</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_BASE = 'http://localhost:8080';
+    let currentObatId = null;
+    let currentPasienId = null;
+    let deleteType = null;
+    let deleteId = null;
+
+    // Navigasi tab
+    function showPage(page) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.getElementById(`page-${page}`).classList.add('active');
+        event.target.classList.add('active');
+        if (page === 'obat') {
+            fetchObatList();
+            resetObatForm();
+        } else {
+            fetchPasienList();
+            resetPasienForm();
+        }
+    }
+
+    // Fetch daftar obat
+    async function fetchObatList() {
+        try {
+            const response = await fetch(`${API_BASE}/obat?page=0&size=100`);
+            const data = await response.json();
+            const tbody = document.getElementById('obat-table-body');
+            tbody.innerHTML = '';
+            data.content.forEach(obat => {
+                const today = new Date();
+                const expiry = new Date(obat.expiryDate);
+                const nearExpired = (expiry - today) / (1000 * 60 * 60 * 24) < 90; // < 3 bulan
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${obat.name}</td>
+                    <td class="${obat.stock <= obat.minStock ? 'stok-low' : ''}">${obat.stock}</td>
+                    <td>${obat.minStock}</td>
+                    <td class="${nearExpired ? 'near-expired' : ''}">${obat.expiryDate}</td>
+                    <td>${obat.status === 'ACTIVE' ? 'Aktif' : 'Tidak aktif'}</td>
+                    <td>
+                        <button class="btn-edit" onclick="editObat(${obat.id})">Ubah</button>
+                        <button class="btn-delete" onclick="openDeleteModal('obat', ${obat.id}, '${obat.name}')">Hapus</button>
+                        <button class="btn-adjust" onclick="adjustStock(${obat.id})">Adjust</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } catch (error) {
+            alert('Gagal memuat data obat: ' + error.message);
+        }
+    }
+
+    // Fetch daftar pasien
+    async function fetchPasienList() {
+        try {
+            const response = await fetch(`${API_BASE}/pasien?page=0&size=100`);
+            const data = await response.json();
+            const tbody = document.getElementById('pasien-table-body');
+            tbody.innerHTML = '';
+            data.content.forEach(pasien => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${pasien.fullName}</td>
+                    <td>${pasien.phone}</td>
+                    <td>${pasien.address}</td>
+                    <td>
+                        <button class="btn-edit" onclick="editPasien(${pasien.id})">Ubah</button>
+                        <button class="btn-delete" onclick="openDeleteModal('pasien', ${pasien.id}, '${pasien.fullName}')">Hapus</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } catch (error) {
+            alert('Gagal memuat data pasien: ' + error.message);
+        }
+    }
+
+    // Reset form obat
+    function resetObatForm() {
+        currentObatId = null;
+        document.getElementById('obat-form-title').textContent = 'Tambah Obat';
+        document.getElementById('obat-name').value = '';
+        document.getElementById('obat-unit').value = '';
+        document.getElementById('obat-price').value = '';
+        document.getElementById('obat-stock').value = '';
+        document.getElementById('obat-minStock').value = '';
+        document.getElementById('obat-expiryDate').value = '';
+        document.getElementById('obat-status').value = 'ACTIVE';
+    }
+
+    // Reset form pasien
+    function resetPasienForm() {
+        currentPasienId = null;
+        document.getElementById('pasien-form-title').textContent = 'Tambah Pasien';
+        document.getElementById('pasien-fullName').value = '';
+        document.getElementById('pasien-phone').value = '';
+        document.getElementById('pasien-address').value = '';
+    }
+
+    // Edit obat
+    async function editObat(id) {
+        try {
+            const response = await fetch(`${API_BASE}/obat/${id}`);
+            if (!response.ok) throw new Error('Obat tidak ditemukan');
+            const obat = await response.json();
+            currentObatId = id;
+            document.getElementById('obat-form-title').textContent = 'Ubah Obat';
+            document.getElementById('obat-name').value = obat.name;
+            document.getElementById('obat-unit').value = obat.unit;
+            document.getElementById('obat-price').value = obat.price;
+            document.getElementById('obat-stock').value = obat.stock;
+            document.getElementById('obat-minStock').value = obat.minStock;
+            document.getElementById('obat-expiryDate').value = obat.expiryDate;
+            document.getElementById('obat-status').value = obat.status;
+        } catch (error) {
+            alert('Gagal memuat data obat: ' + error.message);
+        }
+    }
+
+    // Edit pasien
+    async function editPasien(id) {
+        try {
+            const response = await fetch(`${API_BASE}/pasien/${id}`);
+            if (!response.ok) throw new Error('Pasien tidak ditemukan');
+            const pasien = await response.json();
+            currentPasienId = id;
+            document.getElementById('pasien-form-title').textContent = 'Ubah Pasien';
+            document.getElementById('pasien-fullName').value = pasien.fullName;
+            document.getElementById('pasien-phone').value = pasien.phone;
+            document.getElementById('pasien-address').value = pasien.address;
+        } catch (error) {
+            alert('Gagal memuat data pasien: ' + error.message);
+        }
+    }
+
+    // Simpan obat
+    async function saveObat() {
+        const obat = {
+            name: document.getElementById('obat-name').value.trim(),
+            unit: document.getElementById('obat-unit').value.trim(),
+            price: document.getElementById('obat-price').value,
+            stock: document.getElementById('obat-stock').value,
+            minStock: document.getElementById('obat-minStock').value,
+            expiryDate: document.getElementById('obat-expiryDate').value,
+            status: document.getElementById('obat-status').value
+        };
+
+        if (!obat.name || !obat.unit || !obat.price || !obat.stock || !obat.minStock || !obat.expiryDate || !obat.status) {
+            alert('Semua field harus diisi');
+            return;
+        }
+
+        try {
+            const url = currentObatId ? `${API_BASE}/obat/${currentObatId}` : `${API_BASE}/obat`;
+            const method = currentObatId ? 'PUT' : 'POST';
+            const response = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(obat)
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || 'Gagal menyimpan obat');
+            }
+            resetObatForm();
+            fetchObatList();
+            alert(currentObatId ? 'Obat berhasil diperbarui' : 'Obat berhasil ditambahkan');
+        } catch (error) {
+            alert('Gagal menyimpan obat: ' + error.message);
+        }
+    }
+
+    // Simpan pasien
+    async function savePasien() {
+        const pasien = {
+            fullName: document.getElementById('pasien-fullName').value.trim(),
+            phone: document.getElementById('pasien-phone').value.trim(),
+            address: document.getElementById('pasien-address').value.trim()
+        };
+
+        if (!pasien.fullName || !pasien.phone || !pasien.address) {
+            alert('Semua field harus diisi');
+            return;
+        }
+
+        try {
+            const url = currentPasienId ? `${API_BASE}/pasien/${currentPasienId}` : `${API_BASE}/pasien`;
+            const method = currentPasienId ? 'PUT' : 'POST';
+            const response = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(pasien)
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || 'Gagal menyimpan pasien');
+            }
+            resetPasienForm();
+            fetchPasienList();
+            alert(currentPasienId ? 'Pasien berhasil diperbarui' : 'Pasien berhasil ditambahkan');
+        } catch (error) {
+            alert('Gagal menyimpan pasien: ' + error.message);
+        }
+    }
+
+    // Adjust stok obat
+    async function adjustStock(id) {
+        const delta = prompt('Masukkan perubahan stok (positif untuk tambah, negatif untuk kurang):');
+        if (delta === null || isNaN(delta) || delta.trim() === '') {
+            alert('Input stok tidak valid');
+            return;
+        }
+
+        try {
+            const response = await fetch(`${API_BASE}/obat/${id}/adjust`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ delta })
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || 'Gagal menyesuaikan stok');
+            }
+            fetchObatList();
+            alert('Stok berhasil disesuaikan');
+        } catch (error) {
+            alert('Gagal menyesuaikan stok: ' + error.message);
+        }
+    }
+
+    // Buka modal hapus
+    function openDeleteModal(type, id, name) {
+        deleteType = type;
+        deleteId = id;
+        document.getElementById('modal-message').textContent = `Apakah Anda yakin ingin menghapus ${type === 'obat' ? 'obat' : 'pasien'} "${name}"?`;
+        document.getElementById('modal').classList.add('show');
+    }
+
+    // Konfirmasi hapus
+    async function confirmDelete() {
+        try {
+            const url = `${API_BASE}/${deleteType}/${deleteId}`;
+            const response = await fetch(url, {
+                method: 'DELETE'
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.message || `Gagal menghapus ${deleteType}`);
+            }
+            closeModal();
+            if (deleteType === 'obat') {
+                fetchObatList();
+            } else {
+                fetchPasienList();
+            }
+            alert(`${deleteType === 'obat' ? 'Obat' : 'Pasien'} berhasil dihapus`);
+        } catch (error) {
+            alert(`Gagal menghapus ${deleteType}: ` + error.message);
+        }
+    }
+
+    // Tutup modal
+    function closeModal() {
+        document.getElementById('modal').classList.remove('show');
+        deleteType = null;
+        deleteId = null;
+    }
+
+    // Inisialisasi
+    fetchObatList();
+</script>
+</body>
+</html>
